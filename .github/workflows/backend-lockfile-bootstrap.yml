@@ -1,0 +1,48 @@
+name: Backend lockfile bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-lockfile:
+    name: Generate candidate npm lockfile from uploaded source archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Confirm source archive exists
+        run: test -f TEXT_OFF_v0.27.83_backend_ci_handoff.zip
+
+      - name: Extract TEXT OFF source archive
+        run: |
+          mkdir -p unpacked
+          unzip -q TEXT_OFF_v0.27.83_backend_ci_handoff.zip -d unpacked
+          test -f unpacked/TEXT_OFF/server/package.json
+          test -f unpacked/TEXT_OFF/.nvmrc
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: unpacked/TEXT_OFF/.nvmrc
+
+      - name: Generate lockfile without running package scripts
+        working-directory: unpacked/TEXT_OFF/server
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Validate candidate lockfile metadata
+        working-directory: unpacked/TEXT_OFF/server
+        run: |
+          node -e "const p=require('./package.json'); const l=require('./package-lock.json'); if(l.lockfileVersion !== 3 || l.name !== p.name || l.version !== p.version) process.exit(1); console.log('Candidate lockfile metadata validated.')"
+
+      - name: Upload candidate lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: textoff-server-package-lock-candidate
+          path: unpacked/TEXT_OFF/server/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
